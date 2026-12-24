@@ -30,4 +30,5 @@ trap 'rm -f "$wav"' EXIT
 
 # signal-cli delivers voice notes as ogg/opus; whisper wants 16 kHz mono WAV.
 ffmpeg -v error -y -i "$1" -ar 16000 -ac 1 "$wav"
-exec "$WHISPER_BIN" -m "$MODEL" -nt -np "$wav"   # -nt: no timestamps, -np: quiet
+# No exec: it would replace this shell, and the trap would never remove $wav.
+"$WHISPER_BIN" -m "$MODEL" -nt -np "$wav"   # -nt: no timestamps, -np: quiet

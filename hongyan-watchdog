@@ -145,6 +145,22 @@ case "$MODE" in
                 log "daily: quiet ${age}s, but the daemon answers a server roundtrip"
             else
                 problems+=("heartbeat stale: $((age/3600))h and signal-probe failed")
+                # supervise leaves a live process alone, so a stuck one has to
+                # be stopped here. Once per heartbeat: if the restart changes
+                # nothing, restarting daily would not help.
+                beat="$(stat -c %Y "$HEARTBEAT")"
+                RESTARTED_FOR="$HY_STATE_DIR/stale_restart"
+                if listener_up && [ "$(cat "$RESTARTED_FOR" 2>/dev/null)" != "$beat" ]; then
+                    echo "$beat" > "$RESTARTED_FOR"
+                    log "daily: heartbeat stale — restarting the listener"
+                    stale_pid="$(cat "$LISTENER_PID")"
+                    kill "$stale_pid" 2>/dev/null
+                    for _ in $(seq 1 25); do
+                        listener_up || break
+                        sleep 1
+                    done
+                    listener_up && kill -9 "$stale_pid" 2>/dev/null && sleep 1
+                fi
             fi
         fi
     fi

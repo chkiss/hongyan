@@ -28,6 +28,13 @@ LISTENER_PID="$HY_RUN_DIR/listener.pid"
 
 hongyan_dirs
 
+# One at a time: the watchdog, the updater and a typed rollback can all get here
+# in the same second, and each would start its own listener. flock goes with the
+# process, so nothing stale can hold it. 8>&- below keeps the daemon and the
+# listener from inheriting it (see hongyan-autoupdate).
+exec 8>"$HY_RUN_DIR/supervise.lock"
+flock -w 60 8 || { echo "$(date "+%F %T") another supervise is running" >> "$LISTENER_LOG"; exit 0; }
+
 if ! hongyan_alive "$DAEMON_PID" "daemon"; then
     rm -f "$SOCK"
     # signal-cli is a native-image binary that unpacks a ~174 MB libsignal
@@ -41,7 +48,7 @@ if ! hongyan_alive "$DAEMON_PID" "daemon"; then
     rm -rf /tmp/libsignal*
     nohup "$HOME/.local/bin/signal-cli" --log-file "$DIR/cli.log" daemon \
         --socket "$SOCK" --receive-mode on-connection --no-receive-stdout \
-        >> "$LOG" 2>&1 &
+        >> "$LOG" 2>&1 8>&- &
     echo $! > "$DAEMON_PID"
     for _ in $(seq 1 30); do
         [ -S "$SOCK" ] && break
@@ -51,13 +58,16 @@ if ! hongyan_alive "$DAEMON_PID" "daemon"; then
 fi
 
 if [ -S "$SOCK" ] && ! hongyan_alive "$LISTENER_PID" "hongyan_listener"; then
-    nohup /usr/bin/python3 "$HOME/.local/bin/hongyan_listener.py" >> "$LISTENER_LOG" 2>&1 &
+    nohup /usr/bin/python3 "$HOME/.local/bin/hongyan_listener.py" >> "$LISTENER_LOG" 2>&1 8>&- &
     echo $! > "$LISTENER_PID"
     echo "$(date "+%F %T") listener started pid $(cat "$LISTENER_PID")" >> "$LISTENER_LOG"
 fi
 
 for f in "$LOG" "$LISTENER_LOG"; do
     if [ -f "$f" ] && [ "$(wc -l < "$f")" -gt 1000 ]; then
-        tail -n 300 "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+        # Written back in place. A mv would leave the running daemon and
+        # listener appending to the old, now nameless, file.
+        tail -n 300 "$f" > "$f.tmp" && cat "$f.tmp" > "$f"
+        rm -f "$f.tmp"
     fi
 done
