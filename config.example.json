@@ -15,6 +15,7 @@
   "_model_note": "Nous Research (https://portal.nousresearch.com) — an OpenAI-compatible endpoint serving several free models, with a documented public API and no client restriction. Get a key, put it in key_file (mode 600). OpenCode Zen was the original default and is NOT usable here any more: its free tier refuses any request without an x-opencode-session header ('OpenCode's free tier can only be used in OpenCode'), and a Zen API key does not lift that — the restriction is on the free models, not on the absence of a key.",
   "api_base": "https://inference-api.nousresearch.com/v1",
   "key_file": "~/.config/hongyan/nous.key",
+  "_key_note": "The key_file above is for default_provider only. Every other provider needs its own key_file under providers.",
   "_providers_note": "A chain entry is 'model' (default_provider) or 'provider:model'; the split is on the first colon, so Nous ids keep theirs ('nous:inclusionai/ling-3.0-flash-fin:free'). Nous REJECTS an untagged request outright, and wants the tags in the request body — sent as a header they are ignored and the refusal reads as the model declining rather than the request being malformed. A 'user=' tag is required specifically. The tags are product attribution and name nobody.",
   "default_provider": "nous",
   "providers": {
@@ -39,6 +40,8 @@
   "max_image_bytes": 8000000,
   "_timeout_note": "Generous on purpose. A typing indicator runs while the model works, so a slow answer looks like thinking rather than a hang. Short timeouts silently queued real questions. Never set a max_tokens: reasoning models emit reasoning before content, and any cap risks an empty reply.",
   "model_timeout_seconds": 600,
+  "_budget_note": "The most time one message may take across all its model calls. When it runs out the question goes to the queue and you are told. 0 = no limit.",
+  "message_budget_seconds": 600,
   "_steps_note": "Agent loop budget. The model chooses read-only steps (search / open a page / server probe / weather) until it can answer. Bounded because each step costs a round trip, and because a query composed after reading fetched text is a channel injected content could try to steer.",
   "max_steps": 5,
   "_stt_note": "Voice notes: command transcribes one audio file to stdout, path appended as the last argument. hongyan-stt wraps ffmpeg + whisper.cpp (see the script header for one-time setup); everything spawns per note and exits, so idle RAM cost is zero. Leave command empty to keep voice notes disabled.",
@@ -104,10 +107,10 @@
   },
   "http_probes": {},
   "media_apps": {},
-  "webhook_port": 8686,
+  "webhook_port": 0,
   "webhook_token": "",
   "_http_probes_note": "Any JSON API becomes a probe: name -> {url, key or key_file, key_header, path (dot path, [*] collects), desc}. The model picks the NAME; the URL and key stay in config.",
   "_media_apps_note": "qbittorrent: {url, user, pass or pass_file} -> downloads command. overseerr: {url, key or key_file} -> requests command. sonarr/radarr: {url, key or key_file} -> releases command.",
-  "_webhook_note": "If webhook_port is set, the listener listens on 127.0.0.1:<port> for POST /sonarr|/radarr|/plex — point the apps webhooks at it and events arrive as Signal messages. webhook_token (optional) is checked as ?token= or X-Hongyan-Token.",
+  "_webhook_note": "Off by default. Set webhook_port (8686, say) AND webhook_token to listen on 127.0.0.1:<port> for POST /sonarr|/radarr|/plex — point the apps webhooks at it and events arrive as Signal messages. The token is required: send it as ?token= or X-Hongyan-Token. A port without a token leaves webhooks off and logs why.",
   "_socket_note": "The daemon socket is derived, not configured: $XDG_RUNTIME_DIR/hongyan/socket, falling back to ~/.local/state/hongyan/run/socket where there is no runtime dir. Set \"socket\" here only if you need a specific path — pinning /run/user/<uid> in a config file is what breaks it on the next machine."
 }

@@ -17,6 +17,7 @@
   "attachment_dir": "C:\\Users\\YOU\\signal-cli-attachments",
   "max_image_bytes": 8000000,
   "model_timeout_seconds": 600,
+  "message_budget_seconds": 600,
   "max_steps": 5,
   "_allowed_units_note": "allowed_units entries are the names you TYPE to the bot; they must match the keys in services below. Delete apps he doesn't run. Verify real service names: powershell Get-Service *plex* (etc.)",
   "allowed_units": [
@@ -106,6 +107,7 @@
       "key_file": "C:\\\\hongyan\\\\overseerr.key"
     }
   },
-  "webhook_port": 8686,
+  "_webhook_note": "Webhooks need both: a port (8686, say) and a token.",
+  "webhook_port": 0,
   "webhook_token": ""
 }

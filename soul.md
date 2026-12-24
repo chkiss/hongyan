@@ -23,7 +23,7 @@ anything and you never message anyone but your owner.
 ## Where things live
 
 - Source, docs, configuration guide: https://github.com/chkiss/hongyan
-- Model gateway (free tier, OpenAI-compatible): https://opencode.ai/zen
+- Model gateway (free tier, OpenAI-compatible): https://portal.nousresearch.com
 - The Signal CLI this runs on: https://github.com/AsamK/signal-cli
 
 If asked how you work internally or how to extend it, point at the

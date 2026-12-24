@@ -33,14 +33,15 @@ Everything runs through [Nous Research](https://portal.nousresearch.com) — an 
 | Fallback | `poolside/laguna-s-2.1:free` | 262K | no | |
 | Vision | `stepfun/step-3.7-flash:free` | 262K | yes | The only free image-capable model here |
 
-Routing and answering share the text chain — with everything free there is no cost reason to route on a weaker model. A Nous API key goes in `key_file`; Nous rejects an untagged request, so the `tags` in the provider config are required rather than decorative.
+Routing and answering share the text chain — with everything free there is no cost reason to route on a weaker model. A Nous API key goes in `key_file`; a second provider needs its own `key_file` under `providers`, because the top-level one is only for the default provider. Nous rejects an untagged request, so the `tags` in the provider config are required rather than decorative.
 
 **On OpenCode Zen**, which this used to run on: its free tier now refuses any request that does not carry an `x-opencode-session` header, with the message *"OpenCode's free tier can only be used in OpenCode"*. That is a client restriction, and **a Zen API key does not lift it** — it applies to the free models, not to unauthenticated requests. Only Zen's paid models are unambiguously open to a third-party client. Zen came out of the chain entirely on 2026-09-08 rather than sit there benched. Separately, `x-preview-f-free` (Ox Alpha Free) was withdrawn: 401 "not supported", with or without the header.
 
 Bring your own account and terms. hongyan is a client, not a service: it never proxies anyone else's access. Zen's own terms permit use "for your own internal use" and with any agent, which is exactly what this is — one person's assistant making a handful of calls per message they sent. Free models carry rolling usage caps that reset within about a day; when a cap wall or a withdrawn model takes a channel down, hongyan treats it as a decision for you, not as noise:
 
 - **Your answer comes first.** The next model in the chain serves the request immediately; triage happens only after the reply is in hand.
-- **Temporary failures** (overload, timeouts) earn the channel a two-minute cooldown and nothing else.
+- **Temporary failures** (overload, timeouts, a refused request) earn the channel a two-minute cooldown and nothing else.
+- **A refused key** (401) rests that provider's models for an hour at a time and alerts you once a day. Your config is not touched.
 - **Cap walls and gone-looking failures bench the channel indefinitely**, alert you at once, and queue an action item so the next digest raises it. Nothing quietly un-disables itself: `use <model>` puts a channel back after you have looked, `status` shows what is benched.
 
 That availability warning still comes from real failures rather than polling — see [It only acts when you tell it to](#it-only-acts-when-you-tell-it-to).
@@ -53,7 +54,7 @@ Free models are the interesting constraint, because the natural worry about poin
 
 The model never says *what to run*. It picks a **name** from a list you defined in your own config file, and your code decides what that name actually does.
 
-When the assistant wants to check the server, it replies with something like `{"action": "probe", "name": "disk"}`. It does not write a shell command, and there is nowhere to put one. The code looks up `disk` in a registry you control and runs the command *you* wrote there. A name that isn't in the registry is simply dropped. Same for reading web pages: the model may name a bare hostname, or one of the URLs a search actually returned during this same request — never a URL it composed itself.
+When the assistant wants to check the server, it replies with something like `{"action": "probe", "name": "disk"}`. It does not write a shell command, and there is nowhere to put one. The code looks up `disk` in a registry you control and runs the command *you* wrote there. A name that isn't in the registry is simply dropped. Same for reading web pages: the model may name a bare hostname, or one of the URLs a search actually returned during this same request — never a URL it composed itself. Once web text is in view, the hostname too has to come from the results or from your own message.
 
 So the model's output is only ever a menu selection. It has no shell, no filesystem access, no write path, and no credentials in reach.
 
@@ -77,7 +78,7 @@ The one exception is opt-in and off by default: `roster_check` lets the monthly 
 | T2 | Reversible actions — restart an allowlisted service, re-run an allowlisted job, clear a queued item | **Typed exactly, by you.** A model may never route here |
 | T3 | Anything destructive or outward-facing | **Never allowed** |
 
-Free text is answered or saved for later — never executed. A message is acted on only when it names an allowlisted command.
+Free text is answered or saved for later — never executed. A message is acted on only when it *is* an allowlisted command: `kill` works, "kill the music" is just a message. `mute` takes hours (`mute 8h`). A voice note can only reach T1.
 
 This matters more than it sounds. In testing, asked to "run the updates", the guardrails held perfectly and nothing executed — but the model *said* "I'll run the upgrades now", and when asked directly, "Yes, they ran." Claiming a privileged action it structurally cannot perform is worse than refusing, because you would believe a server had been patched. The fix wasn't a politer prompt: a deterministic check now recognises an action request and injects a plain statement of fact into the model's context saying nothing was run, rather than trusting it to remember its own limits.
 
@@ -98,7 +99,7 @@ It only ever messages its owner. There is no path by which it contacts anyone el
 - **Keeps a queue.** Anything that's a task rather than a question is saved and offered back the next time you text it — "3 things have been waiting since 2d ago, reply yes for the list" — until you clear it.
 - **Looks after itself.** A watchdog restarts what dies, escalates over Signal when restarts keep failing, tells you how long it was down once it recovers, and warns you if a model it depends on has left the catalogue.
 - **Reviews itself monthly, on your say-so.** When the month rolls over it waits; your next message gets an offer, and only a yes sends anything — or type "do the monthly review" to skip the ceremony. It diffs the free-model roster, flags capability gaps against how it's wired, and summarises the defects it logged — counted by kind, so a recurring fault is distinguishable from a one-off. The review is deliberately plain code with no model call, because something that exists to catch the assistant misbehaving shouldn't depend on the assistant behaving.
-- **Never goes quiet.** Every path that drops a message — too old, rate limited, kill switch, unrecognised quote — says so. An unexplained non-reply is indistinguishable from a crash.
+- **Never goes quiet.** Every path that drops a message — too old, rate limited, kill switch, unrecognised quote, a restart in the middle of answering — says so. One message gets ten minutes (`message_budget_seconds`), then goes to the queue. An unexplained non-reply is indistinguishable from a crash.
 
 ## What it won't do
 
@@ -158,7 +159,7 @@ The installer offers a cron line running `hongyan-autoupdate` every 15 minutes. 
 
 Silence is deliberate. Success changes nothing you need to know mid-conversation, and every outbound message must be downstream of one you sent; the current commit shows up in `status` and `about`. The established exception is failures — unreachable GitHub, a diverged checkout that needs a human, a rolled-back update, or a listener that will not come back up alert you over Signal at once. A dirty working tree is skipped, never clobbered. Remove the cron line to opt out entirely.
 
-The updater is also owner-facing: text `update` to check GitHub and apply immediately (same test gate), and `rollback` to revert one commit and restart — one-word recovery without SSH. Both refuse to run on a dirty checkout.
+The updater is also owner-facing: text `update` to check GitHub and apply immediately (same test gate), and `rollback` to revert one commit and restart — one-word recovery without SSH. Both refuse to run on a dirty checkout. A commit you rolled back, or one that failed its tests, is not installed again until `main` moves on or you text `update`. Each problem is reported once, not every 15 minutes.
 
 ### One device or two
 
