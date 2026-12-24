@@ -35,7 +35,20 @@ fi
 DIR="$HY_STATE_DIR"
 LOG="$HY_STATE_DIR/update.log"
 hongyan_dirs
+HOLD="$HY_STATE_DIR/update_hold"        # the commit not to install
+ALERTED="$HY_STATE_DIR/update_alerted"  # the last problem the owner was told about
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
+
+# This runs every 15 minutes, so a standing problem is reported once.
+alert_once() {
+    local tag="$1" body="$2"
+    [ "$(cat "$ALERTED" 2>/dev/null)" = "$tag" ] && return 0
+    if /usr/bin/python3 "$HOME/.local/bin/hongyan-send.py" "$body" >> "$LOG" 2>&1; then
+        echo "$tag" > "$ALERTED"
+    else
+        log "alert NOT SENT ($tag)"
+    fi
+}
 
 LOCK="$HY_RUN_DIR/update.lock"
 exec 9>"$LOCK"
@@ -50,11 +63,11 @@ fi
 
 git fetch origin main --quiet || {
     log "fetch failed"
-    /usr/bin/python3 "$HOME/.local/bin/hongyan-send.py" \
-        "hongyan auto-update could not reach GitHub — still running $(git rev-parse --short HEAD)." \
-        >> "$LOG" 2>&1
+    alert_once "fetch" \
+        "hongyan auto-update could not reach GitHub — still running $(git rev-parse --short HEAD)."
     exit 1
 }
+[ "$(cat "$ALERTED" 2>/dev/null)" = "fetch" ] && rm -f "$ALERTED"
 
 LOCAL="$(git rev-parse HEAD)"
 REMOTE="$(git rev-parse origin/main)"
@@ -66,22 +79,25 @@ REMOTE="$(git rev-parse origin/main)"
 # condition that means there is nothing to do, and it covers equal and behind.
 git merge-base --is-ancestor "$REMOTE" "$LOCAL" && exit 0
 
+# A commit that failed its tests, or that the owner rolled back, stays out until
+# main moves on or the owner types 'update'.
+[ "$(cat "$HOLD" 2>/dev/null)" = "$REMOTE" ] && exit 0
+
 log "updating $(git rev-parse --short HEAD) -> $(git rev-parse --short origin/main)"
 
 git merge --ff-only origin/main >> "$LOG" 2>&1 || {
     log "refused non-fast-forward — needs a human"
-    /usr/bin/python3 "$HOME/.local/bin/hongyan-send.py" \
-        "hongyan's checkout diverged from GitHub; auto-update stopped. Needs a human on hetz." \
-        >> "$LOG" 2>&1
+    alert_once "diverged $REMOTE" \
+        "hongyan's checkout diverged from GitHub; auto-update stopped. Needs a human on hetz."
     exit 1
 }
 
 if ! python3 tests/test_listener.py >> "$LOG" 2>&1; then
     log "tests FAILED on $(git rev-parse --short HEAD) — rolling back"
     git reset --hard ORIG_HEAD >> "$LOG" 2>&1
-    /usr/bin/python3 "$HOME/.local/bin/hongyan-send.py" \
-        "hongyan update to $(git rev-parse --short origin/main) failed its tests and was rolled back. Still running the previous code." \
-        >> "$LOG" 2>&1
+    echo "$REMOTE" > "$HOLD"
+    alert_once "tests $REMOTE" \
+        "hongyan update to $(git rev-parse --short origin/main) failed its tests and was rolled back. Still running the previous code. It waits for a newer commit; text 'update' to try this one again."
     exit 1
 fi
 
