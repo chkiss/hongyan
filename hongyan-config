@@ -45,9 +45,12 @@ def load():
 
 
 def save(cfg):
+    # Mode 600, as in the listener: it can hold webhook and app credentials.
     tmp = CONFIG_PATH + ".tmp"
-    with open(tmp, "w") as fh:
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
         json.dump(cfg, fh, indent=2, ensure_ascii=False)
+    os.chmod(tmp, 0o600)
     os.replace(tmp, CONFIG_PATH)
     print("Saved %s — restart the listener to apply." % CONFIG_PATH)
 
@@ -90,6 +93,14 @@ def detect():
 
 
 # ── services model ───────────────────────────────────────────────────────────
+def _service_target(spec, kind):
+    """A port service keeps its number under 'port'. This tool used to write it
+    under 'unit', so read that too."""
+    if kind == "port":
+        return spec.get("port") or spec.get("unit")
+    return spec.get("unit")
+
+
 def known_map(cfg):
     """key -> [kind, target] for everything the bot has ever been shown.
 
@@ -106,6 +117,13 @@ def known_map(cfg):
                 known[key] = [kind, json.loads(raw)]
             except ValueError:
                 known[key] = [kind, {}]
+        elif kind in ("command", "webhook", "job") \
+                and str(spec.get("unit") or "").startswith("{"):
+            # apply_state stores a dict as JSON text; turn it back.
+            try:
+                known[key] = [kind, json.loads(spec["unit"])]
+            except ValueError:
+                known[key] = [kind, spec["unit"]]
         else:
             known[key] = [kind, spec.get("unit") or key]
     for key, spec in (cfg.get("allowed_jobs") or {}).items():
@@ -124,8 +142,7 @@ def known_map(cfg):
     for key, spec in (cfg.get("services") or {}).items():
         if isinstance(spec, dict):
             kind = spec.get("type", "system")
-            target = spec.get("port") if kind == "port" else spec.get("unit")
-            known[key] = [kind, target or key]
+            known[key] = [kind, _service_target(spec, kind) or key]
         else:
             known[key] = [spec[0], spec[1]]
     return known
@@ -142,7 +159,9 @@ def see_set(cfg):
 
 
 def restart_set(cfg):
-    return set(cfg.get("allowed_units") or []) & see_set(cfg)
+    # Jobs have no "see"; left out here, every save dropped all of them.
+    return ((set(cfg.get("allowed_units") or []) & see_set(cfg))
+            | {"job:" + k for k in (cfg.get("allowed_jobs") or {})})
 
 
 def apply_state(cfg, known, see, restart):
@@ -167,6 +186,8 @@ def apply_state(cfg, known, see, restart):
             cfg["custom_commands"][k.split(":", 1)[1]] = target
         elif kind == "webhook":
             cfg["webhook_port"] = (target or {}).get("port")
+        elif kind == "port":
+            cfg["services"][k] = {"type": kind, "port": target}
         else:
             cfg["services"][k] = {"type": kind, "unit": target}
     cfg["allowed_units"] = sorted(k for k in restart if k in cfg["services"])
@@ -185,8 +206,7 @@ def sync_from_config(cfg, known):
     for key, spec in (cfg.get("services") or {}).items():
         if isinstance(spec, dict):
             kind = spec.get("type", "system")
-            target = spec.get("port") if kind == "port" else spec.get("unit")
-            known[key] = [kind, target or key]
+            known[key] = [kind, _service_target(spec, kind) or key]
         else:
             known[key] = [spec[0], spec[1]]
 
@@ -678,7 +698,7 @@ def add_cron(schedule, command, comment):
     lines = [l for l in current.splitlines()]
     lines += ["# " + comment, schedule + " " + command]
     subprocess.run("crontab -", shell=True, input="\n".join(lines) + "\n",
-                   capture_output=True, text=True, stdin=subprocess.DEVNULL)
+                   capture_output=True, text=True)
     print("  Cron: %s %s" % (schedule, command))
 
 
